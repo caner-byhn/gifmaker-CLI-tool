@@ -1,11 +1,22 @@
 #include <stdlib.h>
 #include <stdio.h>
-
-const int DEFAULT_SCALE = 640;
-const int DEFAULT_FRAMERATE = 20;
+#include <string.h>
 
 
-int get_input_video_framerate(const char *input_filename, int *framerate) {
+#define DEFAULT_SCALE 640;
+#define DEFAULT_FRAMERATE 20;
+
+
+static int filename_is_unsafe(const char *filename) {
+    const char *dangerous = "|&;`$(){}[]<>!#~*?\\'\"";
+    for (const char *p = filename; *p; p++) {
+        if (strchr(dangerous, *p)) return 1;
+    }
+    return 0;
+}
+
+
+static int get_input_video_framerate(const char *input_filename, int *framerate) {
     char command [2048];
 
     snprintf(
@@ -38,15 +49,24 @@ int get_input_video_framerate(const char *input_filename, int *framerate) {
     float fps = (float)num / den;
     int fps_out = (int)(fps + 0.5f);
 
-    if (fps_out > 30) fps_out = 30;
-    if (fps_out < 15) fps_out = 15;
+    if (fps_out < 1) fps_out = 1;
+    else if (fps_out > 30) {
+        int source_fps = fps_out;
+        for (int divisor = 2; divisor <= source_fps; divisor++) {
+            int candidate = source_fps / divisor;
+            if (source_fps % divisor == 0 && candidate <= 30) {
+                fps_out = candidate;
+                break;
+            }
+        }
+    }
 
     *framerate = fps_out;
 
     return 0;
 }
 
-int generate_palette(const char *input_filename, const int framerate, int *scale_ptr) {
+static int generate_palette(const char *input_filename, const int framerate, int *scale_ptr) {
     int scale = 0;
     if (scale_ptr == NULL) {
         scale = DEFAULT_SCALE;
@@ -75,7 +95,7 @@ int generate_palette(const char *input_filename, const int framerate, int *scale
     return system(command);
 }
 
-int generate_gif(const char *input_filename, const char *output_filename, const int framerate, int *scale_ptr) {
+static int generate_gif(const char *input_filename, const char *output_filename, const int framerate, int *scale_ptr) {
     int scale = 0;
     if (scale_ptr == NULL) {
         scale = DEFAULT_SCALE;
@@ -109,19 +129,24 @@ int main(int argc, char *argv[]) {
     const char *input_filename = argv[1];
     const char *output_filename = argv[2];
 
+    if (filename_is_unsafe(input_filename) || filename_is_unsafe(output_filename)) {
+        fprintf(stderr, "Error: filename contains unsafe characters.\n");
+        return 1;
+    }
+
     int input_video_framerate = 0;
     if (get_input_video_framerate(input_filename, &input_video_framerate) != 0) {
-        fprintf(stderr, "Failed getting input video framerate.");
+        fprintf(stderr, "Failed getting input video framerate.\n");
         return 1;
     }
 
     if (generate_palette(input_filename, input_video_framerate, NULL) != 0) {
-        fprintf(stderr, "Failure generating palette.");
+        fprintf(stderr, "Failure generating palette.\n");
         return 1;
     }
 
     if(generate_gif(input_filename, output_filename, input_video_framerate, NULL) != 0) {
-        fprintf(stderr, "Failure generating gif.");
+        fprintf(stderr, "Failure generating gif.\n");
         return 1;
     }
 
